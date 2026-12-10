@@ -1,15 +1,17 @@
 ---
 name: review
-description: Review uncommitted changes (or given files, or the staged diff) for bugs and return a verdict. Read-only, edits nothing. Use when the user asks for a review of current changes, or an agent wants a second look at its own diff.
-argument-hint: "[files... | --staged] [--db] [--inline]"
-allowed-tools: Bash(php -n "${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git status*), Bash(git diff*)
+description: Review uncommitted changes (or given files, the staged diff, or a GitHub pull request) for bugs and return a verdict. Read-only, edits nothing. Use when the user asks for a review of current changes, or an agent wants a second look at its own diff.
+argument-hint: "[files... | --staged | --pr <number>] [--db] [--inline]"
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(git status*), Bash(git diff*), Bash(gh pr view*), Bash(gh pr diff*)
 ---
 Review the current changes: **$ARGUMENTS**
 
-Config: !`php -n "${CLAUDE_PLUGIN_ROOT}/scripts/config.php" --project="${CLAUDE_PROJECT_DIR}"`
+Config: !`node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs" --project="${CLAUDE_PROJECT_DIR}"`
 (If the line above is empty, run that command once yourself with Bash and use its output.)
 
-Scope: files listed in the arguments, else `--staged` = `git diff --staged`, else all uncommitted changes (`git status --short` + `git diff`). If there is no diff, say so and stop. You never edit files or implement fixes.
+Scope: files listed in the arguments, else `--staged` = `git diff --staged`, else `--pr <number>` = a GitHub pull request, else all uncommitted changes (`git status --short` + `git diff`). If there is no diff, say so and stop. You never edit files or implement fixes.
+
+**Pull request** (`--pr <number>`): needs the `gh` CLI, logged in (if `gh` is missing or fails, say so and stop). Run `gh pr view <number> --json title,body,baseRefName,headRefName,files` and save the diff once: `gh pr diff <number> > .claude/orch/pr-<number>.diff`. Reviewers get the PR title, the file list and "Review the diff in `.claude/orch/pr-<number>.diff` (pull request #<number>); the branch is not checked out, read other files from the base only when needed; do not run tests". Never post comments to GitHub, never check out the branch.
 
 **Mode** (decide in your first line, say it in 3 words):
 - **delegated** — you have the Agent tool and no `--inline`. Do not read the diff yourself. Count the changed files and lines (`git diff --stat`), then call `orch:reviewer` (all calls in ONE message), passing the file list and "Review the current uncommitted changes" (or "staged changes"):

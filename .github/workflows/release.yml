@@ -12,17 +12,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: shivammathur/setup-php@v2
+      - uses: actions/setup-node@v5
         with:
-          php-version: '8.2'
-          coverage: none
+          node-version: '20'
 
       - name: Check tag matches plugin.json version
         run: |
           TAG="${GITHUB_REF_NAME#v}"
-          VER="$(php -n -r 'echo json_decode(file_get_contents("plugins/orch/.claude-plugin/plugin.json"))->version;')"
+          VER="$(node -p 'require("./plugins/orch/.claude-plugin/plugin.json").version')"
           echo "tag=$TAG plugin.json=$VER"
           [ "$TAG" = "$VER" ] || { echo "::error::Tag v$TAG != plugin.json version $VER"; exit 1; }
+
+      - name: Git identity (tests create commits)
+        run: |
+          git config --global user.email ci@example.com
+          git config --global user.name ci
 
       - name: Hook tests
         run: bash tests/hooks-test.sh

@@ -2,11 +2,11 @@
 name: plan
 description: Write a short implementation plan for a coding task without implementing it. Use when the user asks to plan, design or break down a task first. Result is a plan file that /orch:run --plan=<file> can execute.
 argument-hint: "<task> [--inline]"
-allowed-tools: Bash(php -n "${CLAUDE_PLUGIN_ROOT}/scripts/*)
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/*)
 ---
 Plan this task (do not implement it): **$ARGUMENTS**
 
-Config: !`php -n "${CLAUDE_PLUGIN_ROOT}/scripts/config.php" --project="${CLAUDE_PROJECT_DIR}"`
+Config: !`node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs" --project="${CLAUDE_PROJECT_DIR}"`
 (If the line above is empty, run that command once yourself with Bash and use its output.)
 
 If the task is empty, ask for it and stop.

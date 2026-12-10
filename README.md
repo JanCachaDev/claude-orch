@@ -13,20 +13,17 @@ A token-efficient agent orchestration plugin for [Claude Code](https://code.clau
 | `/orch:backend <task>` | planner → worker → reviewer **and** DB optimizer in parallel (N+1 queries, indexes, caching) |
 | `/orch:parallel <task>` | the planner splits the task into 2–4 independent parts, workers run at the same time in separate git worktrees, then their patches are applied and reviewed |
 | `/orch:plan <task>` | only plans: the planner writes `.claude/orch/plan-<session>.md`; run it with `/orch:run --plan=<file>`. Agents can call it too |
-| `/orch:review [files \| --staged] [--db]` | read-only review of the uncommitted (or staged) changes, no worker; `--db` adds the DB optimizer. Agents can call it too |
+| `/orch:review [files \| --staged \| --pr <n>] [--db]` | read-only review of the uncommitted (or staged) changes, or of GitHub pull request `<n>` via `gh`, no worker; `--db` adds the DB optimizer. Agents can call it too |
 | `/orch:fix [run id]` | fixes the open CRITICAL items of the last run (from `runs.log`), then one review round. Agents can call it too |
-| `/orch:stats [days]` | tokens and **estimated USD** per agent and model, the **most expensive turns**, past runs (with models used), cold-cache rewrites and average context, review stats, files, cleanup, guard (`stats.php --json` for machine-readable output) |
+| `/orch:stats [days]` | tokens and **estimated USD** per agent and model, **budget** (today / this week against your limits), the **most expensive turns**, past runs (with level and models), the typical cost per level, cold-cache rewrites and average context, review stats, files, cleanup, guard (`stats.mjs --json` for machine-readable output) |
 | `/orch:global [days]` | machine-wide: disk used by `~/.claude` (transcripts, plugins, file history) and tokens + USD per project, agent and model, and the most expensive turns across all sessions |
 | `/orch:prune [days]` | frees disk space: moves session transcripts unused for N days (default 30, min 7) from all projects to `~/.claude/orch-trash`, with a preview; named sessions and job sessions are never moved, short unnamed ones (1-2 prompts) go after 1 day; `--restore-last` undoes the last batch. Runs automatically once a day for unnamed sessions (userConfig `prune_days`, default 30, 0 = off). Claude Code's own cleanup deletes named sessions too, so raise `cleanupPeriodDays` (e.g. 3650) in settings |
-| `/orch:budget` | this project's estimated spend today and this week against your limits |
-| `/orch:init` | sets up the project: `.claude/orch.json` with a detected test command, plus deny rules for vendor/, node_modules/ and lock files |
-| `/orch:cleanup` | manual temp-file cleanup with a preview |
-| `/orch:restore [file]` | restores a file from the orch trash |
-| `/orch:notify-test` | sends a test notification |
-| `/orch:version` (`/orch:v`) | the orch version this session runs, the installed one and the newest on GitHub, and what to do when they differ |
+| `/orch:init` | sets up the project: `.claude/orch.json` with a detected test command, plus deny rules for vendor/, node_modules/ and lock files; `--notify-test` sends a test notification |
+| `/orch:cleanup [--restore [file]]` | manual temp-file cleanup with a preview; `--restore` lists the orch trash or brings a file back |
+| `/orch:v` | the orch version this session runs, the installed one and the newest on GitHub, and what to do when they differ |
 | `/orch:help [command]` | lists all commands with examples and when to use which |
 
-`/orch:run`, `/orch:backend`, `/orch:bugfix` and `/orch:parallel` also take inline overrides for the level: `--simple`, `--hard`, `--model=<model>` and `--no-review`. Every skill that picks models reads the project config (models, efforts, team, test command) from one injected line (`config.php`), so the orchestrator does not have to read `.claude/orch.json` itself.
+`/orch:run`, `/orch:backend`, `/orch:bugfix` and `/orch:parallel` also take inline overrides for the level: `--simple`, `--hard`, `--model=<model>` and `--no-review`. Every skill that picks models reads the project config (models, efforts, team, test command) from one injected line (`config.mjs`). Before a run it also shows the typical cost and duration of that level in this project (from `runs.log`), and moves to the next level when most past runs at the chosen one needed a second review round, so the orchestrator does not have to read `.claude/orch.json` itself.
 
 ## How a run flows
 
@@ -48,7 +45,7 @@ A token-efficient agent orchestration plugin for [Claude Code](https://code.clau
  run-log end --> runs.log  --> /orch:stats, notification, one summary to you
 ```
 
-`/orch:bugfix` skips the planner. `/orch:backend` adds the DB optimizer next to the reviewers. `/orch:parallel` always plans, runs workers in git worktrees, applies their patches in one step (`parallel-collect.php`), runs the tests once and then reviews. Whatever is still open after round 2 lands in `OPEN` and in `runs.log`; `/orch:fix` picks it up from there.
+`/orch:bugfix` skips the planner. `/orch:backend` adds the DB optimizer next to the reviewers. `/orch:parallel` always plans, runs workers in git worktrees, applies their patches in one step (`parallel-collect.mjs`), runs the tests once and then reviews. Whatever is still open after round 2 lands in `OPEN` and in `runs.log`; `/orch:fix` picks it up from there.
 
 ## Commands that agents can use
 
@@ -59,14 +56,14 @@ Each of the three has two modes, chosen in its first line:
 - **delegated**: the Agent tool is available and `--inline` is absent. The skill spawns `orch:planner`, `orch:reviewer` lenses (plus `orch:db-optimizer` with `--db`) or `orch:worker`.
 - **inline**: no Agent tool (subagents cannot spawn subagents) or `--inline`. The skill does the work in the caller's own warm context, with the same checklist and reply shape as the agent. Inline review is read-only, even inside a worker.
 
-In the main session you can simply say "plan this", "review my changes" or "finish the open items" and Claude calls the skill. A worker may call `orch:plan --inline` when it has no plan and the task touches more than 3 files, and `orch:review --inline` on its own diff when the prompt says `Self-review: yes` (parallel workers, where the real review comes late). `orch:fix` reads the OPEN items with `run-log.php last`; a worker told "Continue run <id>" calls it inline.
+In the main session you can simply say "plan this", "review my changes" or "finish the open items" and Claude calls the skill. A worker may call `orch:plan --inline` when it has no plan and the task touches more than 3 files, and `orch:review --inline` on its own diff when the prompt says `Self-review: yes` (parallel workers, where the real review comes late). `orch:fix` reads the OPEN items with `run-log.mjs last`; a worker told "Continue run <id>" calls it inline. Report commands (`/orch:stats`, `/orch:global`, `/orch:v`) compute their output before the model sees the prompt, so they cost one short reply and no tool call.
 
 These run automatically as hooks, which cost zero tokens:
 
 - **Guard** (`PreToolUse`): blocks commands such as `rm -rf /`, `git push --force`, `git reset --hard`, `git clean -f`, `git checkout .` / `git checkout HEAD .` / `git restore` of the whole tree, `git checkout -f`, PowerShell `Remove-Item -Recurse` on the project root, SQL `DROP`/`TRUNCATE`, `DELETE` without `WHERE`, and `curl … | sh`, also with `git -C <dir>` / `git -c k=v` before the subcommand and with `:/` as the pathspec. It is best-effort pattern matching, not a sandbox: an unusual or obfuscated command can get past it. An invalid regex in `guard.block` / `guard.allow` is ignored and logged once to `guard.log` instead of failing.
 - **File tracking** (`PostToolUse`) and **temp cleanup** (`SessionEnd`), with a 7-day trash.
 - **Tests on Stop** (opt-in): when tests fail, Claude gets only the last 30 lines of output. The result is remembered per working-tree fingerprint (`state/tests.json`), so an unchanged tree is not tested again.
-- **Budget alerts** (async, `Stop`): when a project crosses its daily or weekly USD limit, you get one Discord/WhatsApp message per period and a warning on your next prompt. Set limits for all projects in `/plugin` → `orch` → Configure (`budget_day_usd`, `budget_week_usd`) or per project with `"budget": {"day": 10, "week": 50}`.
+- **Budget alerts** (async, `Stop`, in the same process as the notification): when a project crosses its daily or weekly USD limit, you get one Discord/WhatsApp message per period and a warning on your next prompt. Set limits for all projects in `/plugin` → `orch` → Configure (`budget_day_usd`, `budget_week_usd`) or per project with `"budget": {"day": 10, "week": 50}`.
 - **Session hint** (`SessionStart`): when the project has a named session, a one-line reminder with `claude --resume <id>`; turn off with `"sessionHint": false` in `.claude/orch.json`.
 - **Auto-prune** (async, `SessionStart`): once a day moves unused unnamed sessions (default 30 days, `prune_days`, 0 = off) to `~/.claude/orch-trash`; named, job and running sessions are never pruned; a project's `memory/` moves to the trash only when no session of that project is left.
 - **Context warning** (`UserPromptSubmit`): when the main session's context reaches `contextWarn` tokens (default 150000, `false` = off) you get a warning. If the cache has expired (idle longer than its 5-minute or 1-hour TTL) the message says the next turn rewrites the whole context and what that costs; if it is still warm, you get one note per 100k above the limit with the per-call read cost. Opt in to `"contextBlock": true` in `.claude/orch.json` to block the first prompt sent to such a cold, large session until you run `/compact` (sending the prompt again goes through; `/compact` and `/clear` are never blocked). The hook reads only the last 512 KB of the transcript. `SessionStart` adds the context size to the named-session hint and advises `/compact` after `--resume`.
@@ -75,7 +72,7 @@ These run automatically as hooks, which cost zero tokens:
 
 ## Requirements
 
-`php` 8.0+, `git` and `curl` in `PATH`. Windows 10+ ships `curl`. Hooks run as `php -n`, which skips php.ini and Xdebug, so they start fast.
+[Node.js](https://nodejs.org) 18+, `git` and `curl` in `PATH` (Windows 10+ ships `curl`). The scripts use only Node's standard library: no `npm install`, nothing is downloaded. Check with `node -v`.
 
 ## Install
 
@@ -91,7 +88,7 @@ claude plugin marketplace update claude-orch
 claude plugin update orch@claude-orch
 ```
 
-New sessions pick up the update. In sessions that are already open, run `/reload-plugins` (Claude Code loads plugins when a session starts). `/orch:version` shows which version a session runs.
+New sessions pick up the update. In sessions that are already open, run `/reload-plugins` (Claude Code loads plugins when a session starts). `/orch:v` shows which version a session runs.
 
 Then, in each project, run `/orch:init` once (optional, recommended).
 
@@ -150,7 +147,7 @@ Credentials live in the plugin's **user config**. Claude Code keeps sensitive va
 2. Send it the activation message the page tells you to send.
 3. You get your apikey back on WhatsApp.
 
-Run `/orch:notify-test` to check the setup. Delivery results are logged to `.claude/orch/notify.log`, without secrets. To turn notifications off in one project, put `{"notify": false}` in `.claude/orch.json`.
+Run `/orch:init --notify-test` to check the setup; it prints the result per channel. Delivery results are logged to `.claude/orch/notify.log`, without secrets. To turn notifications off in one project, put `{"notify": false}` in `.claude/orch.json`.
 
 ## Temp file cleanup
 
@@ -161,17 +158,17 @@ A file is moved to `.claude/orch/trash/<time>/` at `SessionEnd` only when **all*
 - it is not in a protected dir: `.git`, `.claude`, `.idea`, `vendor`, `node_modules`
 - it was created in this session, either written via Write or an untracked file changed since the session started
 
-The trash is purged after 7 days. Use `/orch:restore` to bring a file back.
+The trash is purged after 7 days. Use `/orch:cleanup --restore` to list it and `/orch:cleanup --restore <file>` to bring a file back.
 
 ## Guard
 
-The built-in rules are in [`guard.php`](plugins/orch/scripts/guard.php). When the guard blocks a command, Claude gets a one-line reason and the block is logged to `.claude/orch/guard.log`. You can extend or relax the rules per project:
+The built-in rules are in [`guard.mjs`](plugins/orch/scripts/guard.mjs). When the guard blocks a command, Claude gets a one-line reason and the block is logged to `.claude/orch/guard.log`. You can extend or relax the rules per project:
 
 ```json
 { "guard": { "enabled": true, "block": ["\\bnpm\\s+publish\\b"], "allow": ["^git push --force origin my-branch$"] } }
 ```
 
-`allow` takes precedence over `block`. Rules are case-insensitive PCRE patterns without delimiters. To test one: `php -n plugins/orch/scripts/guard.php --check="git push -f"`.
+`allow` takes precedence over `block`. Rules are case-insensitive JavaScript regular expressions without delimiters. To test one: `node plugins/orch/scripts/guard.mjs --check="git push -f"`.
 
 ## Per-project config: `.claude/orch.json`
 
@@ -197,28 +194,29 @@ The built-in rules are in [`guard.php`](plugins/orch/scripts/guard.php). When th
 }
 ```
 
-Any key you leave out keeps its default. `timezone` is an IANA name that sets what "today" and "this week" mean for budgets, stats and log timestamps (`php -n` has no php.ini and would otherwise use UTC); the `TZ` environment variable wins, and `/orch:init` writes the detected one. `lang` is `"auto"` (default), `"cs"` or `"en"` and sets the language of the messages printed by scripts and hooks (guard blocks, warnings, `/orch:stats` and the like). With `auto` it is detected per session from your prompts (Czech diacritics and common Czech words → `cs`, otherwise `en`; with no prompt yet it falls back to `cs`). Skills and agents already reply in the language you write in. `prices` overrides the built-in USD per 1M tokens as `[input, output, cache read]`; cache writes are billed at 1.25× input (5-minute cache) or 2× input (1-hour cache). On a Pro or Max subscription you don't pay per token, so read the USD figure as a relative cost measure.
+Any key you leave out keeps its default. `timezone` is an IANA name that sets what "today" and "this week" mean for budgets, stats and log timestamps (otherwise the system time zone); the `TZ` environment variable wins, and `/orch:init` writes the detected one. `lang` is `"auto"` (default), `"cs"` or `"en"` and sets the language of the messages printed by scripts and hooks (guard blocks, warnings, `/orch:stats` and the like). With `auto` it is detected per session from your prompts (Czech diacritics and common Czech words → `cs`, otherwise `en`; with no prompt yet it falls back to `cs`). Skills and agents already reply in the language you write in. `prices` overrides the built-in USD per 1M tokens as `[input, output, cache read]`; cache writes are billed at 1.25× input (5-minute cache) or 2× input (1-hour cache). On a Pro or Max subscription you don't pay per token, so read the USD figure as a relative cost measure. The built-in prices are dated (`/orch:stats` shows the date) and a model without a price is listed there, so you know when to add it to `prices`.
 
 ## Troubleshooting
 
 | symptom | cause and fix |
 |---|---|
-| New or changed skills do not show up | open sessions load plugins at start: run `/reload-plugins`, or restart. `/orch:version` shows what the session runs. |
-| The injected `Config:` line in a skill is empty | the shell preprocessing was not allowed. Run `php -n "${CLAUDE_PLUGIN_ROOT}/scripts/config.php" --project=.` once; the skill tells the model to do this itself. `invalid-json:<error>` in that line means `.claude/orch.json` does not parse. |
+| New or changed skills do not show up | open sessions load plugins at start: run `/reload-plugins`, or restart. `/orch:v` shows what the session runs. |
+| The injected `Config:` line in a skill is empty | the shell preprocessing was not allowed. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs" --project=.` once; the skill tells the model to do this itself. `invalid-json:<error>` in that line means `.claude/orch.json` does not parse. |
 | `.claude/orch.json` seems ignored | it is probably not valid JSON: the session start message says so, and the `Config:` line of the skills shows `invalid-json:<error>`. Defaults apply until you fix it. |
-| Hooks do nothing | check `php -v` (8.0+) and `php -n -l plugins/orch/scripts/<file>.php`. Hooks run as `php -n`, so php.ini is not loaded and only built-in extensions are available. |
+| Hooks do nothing, or `node: command not found` | install Node.js 18+ and make sure `node -v` works in the shell Claude Code uses (Git Bash on Windows); restart Claude Code afterwards. Check a script with `node --check plugins/orch/scripts/<file>.mjs`. |
+| orch was on PHP before 1.0.0 | nothing to migrate: logs and `.claude/orch.json` are the same; PHP is no longer needed. |
 | `/orch:parallel` refuses to start | the tree is dirty. Commit or stash first, because workers start from the last commit. |
-| `/orch:fix` says there is nothing to fix | the last run has no OPEN items; `php -n plugins/orch/scripts/run-log.php last` shows what was logged. |
-| Stats are empty or wrong after a Claude Code update | stats parse internal `.jsonl` transcripts, whose format may change. Models and efforts per run come from `runs.log`. |
-| The guard blocked a command you want | add a narrow `guard.allow` pattern in `.claude/orch.json` and test it with `guard.php --check=`. |
+| `/orch:fix` says there is nothing to fix | the last run has no OPEN items; `node plugins/orch/scripts/run-log.mjs last` shows what was logged. |
+| Stats are empty or wrong after a Claude Code update | stats parse internal `.jsonl` transcripts, whose format may change. When transcripts have usage records orch cannot read, `/orch:stats` and `/orch:global` print a ⚠ line saying so: update orch. Models and efforts per run come from `runs.log`. |
+| The guard blocked a command you want | add a narrow `guard.allow` pattern in `.claude/orch.json` and test it with `guard.mjs --check=`. |
 | `.claude/` is big | see Storage above; `/orch:stats` shows the sizes, `/orch:prune` frees transcripts. |
 
 ## Development
 
 ```
 claude --plugin-dir ./plugins/orch   # try local changes without installing
-bash tests/hooks-test.sh             # hook tests, incl. a smoke run of every hook (CI: PHP 8.0, 8.2 and 8.4 on Linux, Windows and macOS)
-php -n tools/sync-levels.php --check  # the shared Model/effort + Team block is identical in every skill (without --check it rewrites them)
+bash tests/hooks-test.sh             # hook tests, incl. a smoke run of every hook (CI: Node 18, 20 and 22 on Linux, Windows and macOS)
+node tools/sync-levels.mjs --check   # the shared Model/effort + Team block is identical in every skill (without --check it rewrites them)
 claude plugin validate .             # manifest check
 ```
 
@@ -232,7 +230,7 @@ The tag triggers the Release workflow. It checks the version, runs the tests and
 
 ## Limitations
 
-- Stats read Claude Code's internal `.jsonl` transcripts, and their format may change between versions.
+- Stats read Claude Code's internal `.jsonl` transcripts, and their format may change between versions (a ⚠ line tells you when they stop parsing).
 - Files created via Bash are only cleaned up inside a git repo.
 - The guard is a safety net, not a sandbox. It matches command text, so an obfuscated command can get past it.
 - `/orch:parallel` needs a clean working tree, because workers start from the last commit.

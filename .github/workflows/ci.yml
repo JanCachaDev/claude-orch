@@ -11,17 +11,16 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        php: ['8.0', '8.2', '8.4']
+        node: ['18', '20', '22']
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v5
-      - uses: shivammathur/setup-php@v2
+      - uses: actions/setup-node@v5
         with:
-          php-version: ${{ matrix.php }}
-          coverage: none
+          node-version: ${{ matrix.node }}
       - name: Git identity (tests create commits)
         run: |
           git config --global user.email ci@example.com
@@ -29,12 +28,12 @@ jobs:
       - name: Validate JSON manifests
         run: |
           for f in .claude-plugin/marketplace.json plugins/orch/.claude-plugin/plugin.json plugins/orch/hooks/hooks.json; do
-            php -n -r 'json_decode(file_get_contents($argv[1]), flags: JSON_THROW_ON_ERROR);' "$f" && echo "ok $f"
+            node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$f" && echo "ok $f"
           done
       - name: Lint scripts
         run: |
-          for f in plugins/orch/scripts/*.php tools/*.php; do php -n -l "$f" >/dev/null || exit 1; done
+          for f in plugins/orch/scripts/*.mjs tools/*.mjs tests/*.mjs; do node --check "$f" || exit 1; done
       - name: Agent level tables in sync
-        run: php -n tools/sync-levels.php --check
+        run: node tools/sync-levels.mjs --check
       - name: Hook tests
         run: bash tests/hooks-test.sh

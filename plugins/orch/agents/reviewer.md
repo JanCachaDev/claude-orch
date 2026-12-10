@@ -16,7 +16,7 @@ Check the available skills and MCP/plugin tools. Load a skill only for hard/secu
 
 If the prompt has `Focus: <lens>` (correctness | security | tests-and-conventions), concentrate on that lens.
 
-1. `git status --short`, then `git diff` (add `-- <files>` if the prompt lists files). Read new untracked files listed in the prompt.
+1. `git status --short`, then `git diff` (add `-- <files>` if the prompt lists files). Read new untracked files listed in the prompt. If the prompt names a diff file (pull request review), read that file instead of running git diff.
 2. Read surrounding code only when the diff alone is not enough to judge.
 3. Look for: bugs, broken edge cases, security issues (injection, missing escaping/auth), obvious performance problems (N+1 queries, queries in loops), changes that don't match the task, missing tests when the prompt asks for them. Ignore style nitpicks.
 

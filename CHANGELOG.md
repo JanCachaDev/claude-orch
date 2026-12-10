@@ -4,6 +4,21 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-10
+
+### Changed
+- **Rewritten in Node.js; PHP is no longer needed.** All scripts are plain ES modules (`*.mjs`) using only Node's standard library (Node 18+, no `npm install`, nothing downloaded). Same behaviour, logs and `.claude/orch.json`; hooks start as fast as before (~100 ms). Guard rules are JavaScript regular expressions now; a `guard.block` / `guard.allow` pattern with PCRE-only syntax is ignored and logged once, like any invalid regex.
+- Fewer commands: `/orch:budget` is a section of `/orch:stats`, `/orch:restore` became `/orch:cleanup --restore [file]`, `/orch:notify-test` became `/orch:init --notify-test` (prints the result per channel), and `/orch:version` was dropped in favour of `/orch:v`.
+- `/orch:stats`, `/orch:global` and `/orch:v` compute their report before the model sees the prompt (skill preprocessing), so they need no tool call and fewer tokens.
+- One process less after every turn: the budget check runs inside the async `notify` hook.
+
+### Added
+- Cost estimate before a run: `config.mjs` adds `history={…}` with the median cost and duration per level from the last 60 days of `runs.log`; the orchestrators show it in the level line (`· obvykle ~$1.20, ~8 min`) and move one level up when at least half of ≥ 4 past runs at the chosen level needed a second review round. `run-log` stores the level (`--level=simple|normal|hard`), and `/orch:stats` shows it per run plus a "typical run per level" line.
+- `/orch:review --pr <number>` reviews a GitHub pull request via `gh pr diff` without checking it out or posting anything.
+- Transcript-format canary: when transcripts contain usage records that orch cannot parse, `/orch:stats` and `/orch:global` print a ⚠ line asking to update orch, instead of silently showing $0.
+- `/orch:stats` shows the date of the built-in price list and lists models without a price.
+- Tests: unit checks for the date, printf and glob helpers; CI runs Node 18, 20 and 22 on Linux, Windows and macOS.
+
 ## [0.6.0] - 2026-11-27
 
 ### Added
